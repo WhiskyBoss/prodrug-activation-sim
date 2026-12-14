@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>前驅藥活化模擬 Prodrug Activation Sim</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0d1020;color:#e9ecf7;line-height:1.55}
+header{padding:28px 18px 10px;max-width:1120px;margin:auto}h1{margin:0;font-size:clamp(26px,5vw,42px)}h1 span{color:#b78cff}.sub{color:#a8b0cc}
+.banner{max-width:1120px;margin:12px auto;padding:12px 16px;background:#33240d;border:1px solid #b97a1e;border-radius:12px;color:#ffd9a0}
+main{max-width:1120px;margin:auto;padding:10px 18px 30px;display:grid;grid-template-columns:320px 1fr;gap:16px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.card{background:#171b31;border:1px solid #2b3260;border-radius:16px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:14px;color:#bcc4e2;margin:12px 0 4px}label b{float:right;color:#fff}
+input[type=range]{width:100%;accent-color:#b78cff}select,button{width:100%;padding:10px;border-radius:10px;border:1px solid #3d4680;background:#10142c;color:#fff;font-size:15px}
+button{background:#5b34a8;border-color:#b78cff;cursor:pointer;font-weight:700;margin-top:12px}
+canvas{width:100%;height:auto;background:#0b0e22;border-radius:12px;border:1px solid #2b3260}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:#10142c;border:1px solid #2b3260;border-radius:12px;padding:12px}.stat small{color:#98a2c8;display:block}.stat strong{font-size:21px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px;border-bottom:1px solid #2b3260;text-align:right}td:first-child,th:first-child{text-align:left}
+footer{max-width:1120px;margin:auto;padding:18px;color:#8f99bd;font-size:13px}.legend{font-size:13px;color:#bcc4e2}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px}.chk input{width:auto}
+</style></head><body>
+<header><h1>前驅藥活化模擬 <span>Prodrug Activation Sim</span></h1>
+<p class="sub">示意前驅藥經酵素（Michaelis–Menten 飽和動力學）轉化為活性代謝物：母藥–代謝物耦合兩室模型（代謝物含周邊室），並比較基因多型性（慢／正常／超快代謝型）如何改變暴露量。</p></header>
+<div class="banner">⚠️ 非醫療建議：本頁為藥物動力學教學模擬，藥物與參數皆為虛構示意，不對應任何真實藥物或基因檢測結果，不得用於臨床決策。</div>
+<main>
+<section class="card"><h2>參數</h2>
+<label>基因型（酵素活性）<select id="geno"><option value="poor">慢代謝型（Vmax ×0.3）</option><option value="normal" selected>正常代謝型（Vmax ×1.0）</option><option value="ultra">超快代謝型（Vmax ×1.8）</option></select></label>
+<label>劑量（mg，口服）<b id="v-dose"></b><input type="range" id="dose" min="10" max="1000" step="10" value="200"></label>
+<label>吸收速率 ka（/h）<b id="v-ka"></b><input type="range" id="ka" min="0.1" max="3" step="0.05" value="0.8"></label>
+<label>酵素 Vmax（mg/h）<b id="v-vmax"></b><input type="range" id="vmax" min="2" max="120" step="1" value="30"></label>
+<label>酵素 Km（mg/L）<b id="v-km"></b><input type="range" id="km" min="0.2" max="20" step="0.1" value="3"></label>
+<label>母藥其他清除 k<sub>other</sub>（/h）<b id="v-kother"></b><input type="range" id="kother" min="0" max="0.5" step="0.01" value="0.05"></label>
+<label>代謝物清除 k<sub>m</sub>（/h）<b id="v-kmElim"></b><input type="range" id="kmElim" min="0.02" max="1" step="0.01" value="0.18"></label>
+<label>周邊室分布 k₁₂（/h）<b id="v-k12"></b><input type="range" id="k12" min="0" max="0.8" step="0.02" value="0.25"></label>
+<label>周邊室返回 k₂₁（/h）<b id="v-k21"></b><input type="range" id="k21" min="0.01" max="0.8" step="0.01" value="0.12"></label>
+<label>母藥分布體積 Vp（L）<b id="v-vp"></b><input type="range" id="vp" min="5" max="120" step="1" value="35"></label>
+<label>代謝物分布體積 Vm（L）<b id="v-vm"></b><input type="range" id="vm" min="5" max="120" step="1" value="50"></label>
+<label class="chk"><input type="checkbox" id="logy"> 對數濃度軸</label>
+<label class="chk"><input type="checkbox" id="compare" checked> 疊加三種基因型代謝物曲線</label>
+<button id="sat">劑量加倍測試（飽和檢驗）</button>
+<p class="legend">ODE：腸道 →(ka) 母藥 →(Vmax·Cp/(Km+Cp)) 代謝物 ⇄ 周邊室；母藥另有線性清除。RK4 積分，dt=0.02 h，48 h。</p>
+</section>
+<section>
+<div class="card"><h2>濃度–時間曲線</h2><canvas id="cv" width="760" height="420"></canvas>
+<p class="legend"><span style="color:#57b6ff">— 母藥（前驅藥）</span>　<span style="color:#b78cff">— 活性代謝物（所選基因型）</span>　淡色線＝其他基因型代謝物</p></div>
+<div class="card"><h2>藥動學指標（所選基因型）</h2><div class="grid" id="stats"></div><p class="legend" id="satOut"></p></div>
+<div class="card"><h2>基因型比較</h2><table><thead><tr><th>基因型</th><th>代謝物 AUC</th><th>代謝物 Cmax</th><th>Tmax (h)</th><th>轉化分率</th><th>母藥 AUC</th></tr></thead><tbody id="tbl"></tbody></table>
+<p class="legend">AUC 單位 mg·h/L；轉化分率＝經酵素活化的總量／劑量。慢代謝型：活化慢、母藥堆積、代謝物暴露低；超快型：代謝物尖峰早且高。</p></div>
+</section></main>
+<footer>免責聲明：非營利教育用途。本站藥物、酵素與基因型參數皆為虛構示意，非醫療建議，不構成診斷、治療或用藥指導；實際用藥與基因檢測判讀請諮詢合格醫療專業人員。</footer>
+<script>
+"use strict";
+var GENOTYPES={poor:{label:"慢代謝型",factor:0.3},normal:{label:"正常代謝型",factor:1},ultra:{label:"超快代謝型",factor:1.8}};
+function activationRate(cp,vmax,km){if(cp<=0)return 0;return vmax*cp/(km+cp)}
+/* State: [gut,parent,metab,periph,activatedCumulative] amounts mg. RK4. */
+function simulate(p,horizon,dt){horizon=horizon||48;dt=dt||0.02;
+ var vmaxEff=p.vmax*(GENOTYPES[p.genotype]?GENOTYPES[p.genotype].factor:1);
+ function deriv(s){var cp=s[1]/p.vp;var act=activationRate(cp,vmaxEff,p.km);
+  return[-p.ka*s[0],p.ka*s[0]-act-p.kother*s[1],act-p.kmElim*s[2]-p.k12*s[2]+p.k21*s[3],p.k12*s[2]-p.k21*s[3],act]}
+ var s=[p.dose,0,0,0,0],t=0,times=[0],cpArr=[0],cmArr=[0];
+ var steps=Math.round(horizon/dt);
+ for(var i=0;i<steps;i++){var k1=deriv(s),s2=s.map(function(x,j){return x+dt/2*k1[j]}),k2=deriv(s2),
+   s3=s.map(function(x,j){return x+dt/2*k2[j]}),k3=deriv(s3),s4=s.map(function(x,j){return x+dt*k3[j]}),k4=deriv(s4);
+  s=s.map(function(x,j){return Math.max(0,x+dt/6*(k1[j]+2*k2[j]+2*k3[j]+k4[j]))});t+=dt;
+  if(i%5===4||i===steps-1){times.push(t);cpArr.push(s[1]/p.vp);cmArr.push(s[2]/p.vm)}}
+ function auc(arr){var a=0;for(var j=1;j<times.length;j++)a+=(times[j]-times[j-1])*(arr[j]+arr[j-1])/2;return a}
+ function peak(arr){var m=0,mi=0;arr.forEach(function(v,j){if(v>m){m=v;mi=j}});return{cmax:m,tmax:times[mi]}}
+ var pp=peak(cpArr),pm=peak(cmArr);
+ var massLeft=s[0]+s[1]+s[2]+s[3];
+ return{times:times,cp:cpArr,cm:cmArr,aucParent:auc(cpArr),aucMetab:auc(cmArr),
+  cmaxParent:pp.cmax,tmaxParent:pp.tmax,cmaxMetab:pm.cmax,tmaxMetab:pm.tmax,
+  conversionFraction:p.dose>0?s[4]/p.dose:0,activated:s[4],massLeft:massLeft,finalState:s.slice(),vmaxEff:vmaxEff}}
+function saturationTest(p){var a=simulate(p),q=Object.assign({},p,{dose:p.dose*2}),b=simulate(q);
+ return{aucRatio:b.aucMetab/a.aucMetab,cmaxRatio:b.cmaxMetab/a.cmaxMetab,base:a,doubled:b}}
+var state={params:null,result:null,compare:{}};
+function $(id){return document.getElementById(id)}
+function readParams(){var p={genotype:$("geno").value,dose:+$("dose").value,ka:+$("ka").value,vmax:+$("vmax").value,km:+$("km").value,
+ kother:+$("kother").value,kmElim:+$("kmElim").value,k12:+$("k12").value,k21:+$("k21").value,vp:+$("vp").value,vm:+$("vm").value};
+ state.params=p;return p}
+function fmt(x,d){return x.toFixed(d==null?2:d)}
+function draw(p,res,others){var cv=$("cv");if(!cv||!cv.getContext)return;var ctx;try{ctx=cv.getContext("2d")}catch(e){return}if(!ctx)return;
+ var W=cv.width,H=cv.height,pad=52,logy=$("logy").checked;
+ var ymax=0;res.cp.concat(res.cm).forEach(function(v){if(v>ymax)ymax=v});ymax=Math.max(ymax*1.1,0.1);
+ ctx.clearRect(0,0,W,H);ctx.fillStyle="#0b0e22";ctx.fillRect(0,0,W,H);
+ function X(t){return pad+t/48*(W-pad-16)}
+ function Y(v){if(logy){var lo=-3,hi=Math.log10(ymax);var lv=Math.log10(Math.max(v,1e-3));return H-38-(lv-lo)/(hi-lo)*(H-70)}return H-38-v/ymax*(H-70)}
+ ctx.strokeStyle="#2b3260";ctx.fillStyle="#98a2c8";ctx.font="12px system-ui";
+ for(var g=0;g<=4;g++){var v=ymax*g/4,y=logy?Y(Math.pow(10,-3+g*(Math.log10(ymax)+3)/4)):Y(v);
+  ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-16,y);ctx.stroke();
+  ctx.fillText(logy?fmt(Math.pow(10,-3+g*(Math.log10(ymax)+3)/4),2):fmt(v,1),4,y+4)}
+ [0,12,24,36,48].forEach(function(t){ctx.fillText(t+"h",X(t)-8,H-14)});
+ function line(times,arr,color,width){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+  times.forEach(function(t,i){var x=X(t),y=Y(arr[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.lineWidth=1}
+ if($("compare").checked&&others){Object.keys(others).forEach(function(g){if(g!==p.genotype)line(others[g].times,others[g].cm,"rgba(183,140,255,.35)",1.5)})}
+ line(res.times,res.cp,"#57b6ff",2.5);line(res.times,res.cm,"#b78cff",3);
+ ctx.fillStyle="#e9ecf7";ctx.fillText("濃度 mg/L"+(logy?"（log）":""),pad,18)}
+function render(){var p=readParams();
+ ["dose","ka","vmax","km","kother","kmElim","k12","k21","vp","vm"].forEach(function(k){$("v-"+k).textContent=p[k]});
+ state.compare={};
+ Object.keys(GENOTYPES).forEach(function(g){state.compare[g]=simulate(Object.assign({},p,{genotype:g}))});
+ var res=state.compare[p.genotype];state.result=res;
+ var stats=[["母藥 Cmax",fmt(res.cmaxParent)+" mg/L"],["母藥 Tmax",fmt(res.tmaxParent,1)+" h"],["母藥 AUC",fmt(res.aucParent,1)],
+ ["代謝物 Cmax",fmt(res.cmaxMetab)+" mg/L"],["代謝物 Tmax",fmt(res.tmaxMetab,1)+" h"],["代謝物 AUC",fmt(res.aucMetab,1)],
+ ["轉化分率",fmt(res.conversionFraction*100,1)+"%"],["有效 Vmax",fmt(res.vmaxEff,1)+" mg/h"],
+ ["48h 殘留總量",fmt(res.massLeft,1)+" mg"],["代謝物/母藥 AUC 比",fmt(res.aucParent>0?res.aucMetab/res.aucParent:0,2)]];
+ $("stats").innerHTML=stats.map(function(s){return '<div class="stat"><small>'+s[0]+'</small><strong>'+s[1]+'</strong></div>'}).join("");
+ $("tbl").innerHTML=Object.keys(GENOTYPES).map(function(g){var r=state.compare[g];
+  return "<tr"+(g===p.genotype?' style="color:#d9c2ff;font-weight:700"':"")+"><td>"+GENOTYPES[g].label+"</td><td>"+fmt(r.aucMetab,1)+"</td><td>"+fmt(r.cmaxMetab)+"</td><td>"+fmt(r.tmaxMetab,1)+"</td><td>"+fmt(r.conversionFraction*100,1)+"%</td><td>"+fmt(r.aucParent,1)+"</td></tr>"}).join("");
+ draw(p,res,state.compare)}
+["geno","dose","ka","vmax","km","kother","kmElim","k12","k21","vp","vm","logy","compare"].forEach(function(k){$(k).addEventListener("input",render);$(k).addEventListener("change",render)});
+$("sat").addEventListener("click",function(){var p=readParams();var s=saturationTest(p);
+ $("satOut").textContent="劑量加倍（"+p.dose+"→"+(p.dose*2)+" mg）：代謝物 AUC ×"+s.aucRatio.toFixed(2)+"、Cmax ×"+s.cmaxRatio.toFixed(2)+
+  (s.aucRatio<1.9?"——小於 2，顯示酵素趨於飽和（非線性），母藥堆積比例上升。":"——接近 2，酵素尚未明顯飽和（近線性區，Cp≪Km 或 Vmax 充足）。")});
+render();
+window.__app={simulate:simulate,activationRate:activationRate,saturationTest:saturationTest,GENOTYPES:GENOTYPES,state:state,render:render};
+</script></body></html>
